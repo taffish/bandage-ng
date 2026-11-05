@@ -5,6 +5,8 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import grp
+import pwd
 import re
 import resource
 import signal
@@ -20,14 +22,8 @@ import uuid
 sys.dont_write_bytecode = True
 
 
-def emit(message):
-    try:
-        print(message, flush=True)
-    except OSError as error:
-        if error.errno not in (5, 32):
-            raise
-        # Complete child cleanup even after the terminal closes; logging must not interrupt finally.
-        sys.stdout = open(os.devnull, 'w')
+sys.path.insert(0, '/usr/local/libexec/bandage-ng')
+from bandage_session import Files, directory_identity, emit, open_directory, stop_groups
 
 
 def arguments():
@@ -44,7 +40,7 @@ def arguments():
     p.add_argument('--vnc-port', type=int, default=5901)
     p.add_argument('--display', default=':1')
     p.add_argument('--geometry', default='1440x900', help='virtual desktop WIDTHxHEIGHT: 640..3840 by 480..2160 (default: 1440x900)')
-    p.add_argument('--bind-address', default='0.0.0.0', choices=['0.0.0.0', '127.0.0.1'])
+    p.add_argument('--bind-address', default='127.0.0.1' if os.environ.get('APPTAINER_CONTAINER') or os.environ.get('SINGULARITY_CONTAINER') else '0.0.0.0', choices=['0.0.0.0', '127.0.0.1'])
     p.add_argument('--url-host', default='127.0.0.1', help='printed host name only; does not change listening address')
     p.add_argument('--startup-timeout', type=float, default=120)
     a = p.parse_args()
@@ -66,6 +62,8 @@ def arguments():
         p.error('startup timeout must be 1..300 seconds')
     if not re.fullmatch(r'[A-Za-z0-9._-]+', a.url_host):
         p.error('url-host must be a hostname or IPv4 address')
+    if a.password == '':
+        p.error('empty VNC password is not permitted')
     a.outdir = Path.cwd()
     if a.upstream[:1] == ['--']:
         a.upstream.pop(0)
@@ -80,25 +78,60 @@ class Session:
         self.logs = []
         self.endpoints = {}
         self.ready = False
-        if args.log_dir:
-            args.log_dir = args.log_dir.resolve()
-            args.log_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        self.root = Path(tempfile.mkdtemp(prefix='bandage-ng-gui-', dir=args.log_dir))
-        os.chmod(self.root, 0o700)
+        self.generations = {}
+        self.endpoint_parents = {}
+        self.cleaned = False
+        self.failed = False
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(sig, self.on_signal)
+        self.store = self.runtime = None
+        try:
+            self.store = Files(args.log_dir)
+            # BLAST parses -in as a list even when Qt supplies one argv element.
+            # Do not inherit spaces, colon or other user log-path characters in
+            # temporary database names, the private HOME or the NSS records.
+            self.runtime = Files(None) if args.log_dir is not None else self.store
+            self.prepare_environment(args)
+        except BaseException:
+            for store in dict.fromkeys((self.runtime, self.store)):
+                if store is not None:
+                    try: store.finish(False)
+                    except (RuntimeError, OSError) as error: emit(f'ERROR: partial session retained at {store.path}: {error}')
+                    finally: store.close()
+            raise
+
+    def prepare_environment(self, args):
+        self.root = self.store.path
         self.token = uuid.uuid4().hex
         self.env = os.environ.copy()
         for key, name in [('HOME', 'home'), ('XDG_CONFIG_HOME', 'config'), ('XDG_CACHE_HOME', 'cache'),
                           ('XDG_RUNTIME_DIR', 'runtime'), ('TMPDIR', 'tmp')]:
-            path = self.root / name
-            path.mkdir(mode=0o700)
+            path = self.runtime.mkdir(name)
             self.env[key] = str(path)
         self.env.update(DISPLAY=args.display, TMP=self.env['TMPDIR'], TEMP=self.env['TMPDIR'],
                         PYTHONDONTWRITEBYTECODE='1')
+        # D-Bus requires an NSS identity, including for numeric container UIDs
+        # that are absent from /etc/passwd. Scope the files and preload to the
+        # private child session; never edit the host or image account databases.
+        uid,gid=os.geteuid(),os.getegid()
+        try:pwd.getpwuid(uid); have_user=True
+        except KeyError:have_user=False
+        try:grp.getgrgid(gid); have_group=True
+        except KeyError:have_group=False
+        if not have_user or not have_group:
+            passwd=Path('/etc/passwd').read_text().rstrip()+'\n'
+            groups=Path('/etc/group').read_text().rstrip()+'\n'
+            if not have_user:passwd+=f'taf_bng_{uid}:x:{uid}:{gid}:Temporary graphical session:{self.env["HOME"]}:/bin/sh\n'
+            if not have_group:groups+=f'taf_bng_{gid}:x:{gid}:\n'
+            self.runtime.write('session.passwd',passwd);self.runtime.write('session.group',groups)
+            library='/usr/lib/x86_64-linux-gnu/libnss_wrapper.so'
+            if not os.access(library,os.R_OK):raise RuntimeError('numeric UID support library is missing')
+            old=self.env.get('LD_PRELOAD','')
+            self.env.update(NSS_WRAPPER_PASSWD=str(self.runtime.path/'session.passwd'),NSS_WRAPPER_GROUP=str(self.runtime.path/'session.group'),
+                            LD_PRELOAD=library+(':'+old if old else ''))
         self.env.pop('DBUS_SESSION_BUS_ADDRESS', None)
         for key, value in [('LIBGL_ALWAYS_SOFTWARE', '1'), ('QT_OPENGL', 'software'), ('QT_X11_NO_MITSHM', '1'), ('QT_XKB_CONFIG_ROOT', '/usr/share/X11/xkb')]:
             self.env.setdefault(key, value)
-        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-            signal.signal(sig, self.on_signal)
 
     def on_signal(self, number, frame):
         # Do not raise asynchronously: register the PID after Popen returns before entering the stop path.
@@ -107,24 +140,38 @@ class Session:
     def start(self, name, command):
         if self.stopping:
             raise InterruptedError()
-        log = (self.root / (name + '.log')).open('wb')
+        log = os.fdopen(self.store.new(name + '.log'), 'wb')
         self.logs.append(log)
         child = subprocess.Popen(command, env=self.env, cwd=self.a.outdir, stdout=log,
                                  stderr=subprocess.STDOUT, start_new_session=True,
                                  umask=-1)
         self.children[name] = child
+        try:
+            self.generations[child.pid] = Path(f'/proc/{child.pid}/stat').read_text().rsplit(')', 1)[1].split()[19]
+        except FileNotFoundError:
+            self.generations[child.pid] = None
         if name == 'wm':
-            (self.root / 'window-manager.pid').write_text(str(child.pid))
-        (self.root / 'processes.json').write_text(json.dumps({k: v.pid for k, v in self.children.items()}))
+            self.store.write('window-manager.pid', str(child.pid))
+        self.store.write('processes.json', json.dumps({k: v.pid for k, v in self.children.items()}))
         if self.stopping:
             raise InterruptedError()
 
-    def check(self):
+    def check(self, allow_app_exit=False):
         if self.stopping:
             raise InterruptedError()
+        app = self.children.get('app') if allow_app_exit else None
+        app_status = app.poll() if app is not None else None
         for name, child in self.children.items():
+            if allow_app_exit and name == 'app':
+                continue
             if child.poll() is not None:
                 raise RuntimeError(f'{"window-manager" if name == "wm" else name} exited {"after" if self.ready else "before"} readiness ({child.returncode}); log: {self.root / (name + ".log")}')
+
+        if self.stopping:
+            raise InterruptedError()
+        if app_status not in (None, 0):
+            raise RuntimeError(f'app exited after readiness ({app_status}); log: {self.root / "app.log"}')
+        return app_status
 
     def run(self, argv):
         return subprocess.run(argv, env=self.env, capture_output=True, text=True, timeout=3)
@@ -136,15 +183,35 @@ class Session:
         number = self.a.display[1:]
         lock = Path('/tmp/.X' + number + '-lock')
         sock = Path('/tmp/.X11-unix/X' + number)
+        def parent(path):
+            key=str(path.parent)
+            fd=open_directory(path.parent)
+            if key not in self.endpoint_parents:
+                self.endpoint_parents[key]=(fd,directory_identity(os.fstat(fd)))
+            else:
+                old,identity=self.endpoint_parents[key]
+                try:
+                    if directory_identity(os.fstat(fd))!=identity:raise RuntimeError('X endpoint parent replaced; retained')
+                finally:os.close(fd)
+            return self.endpoint_parents[key][0]
         try:
-            ls = lock.lstat()
-            if not stat.S_ISREG(ls.st_mode) or int(lock.read_text().strip()) != child.pid:
-                return
-            self.endpoints[str(lock)] = (ls.st_dev, ls.st_ino)
-            ss = sock.lstat()
-            if stat.S_ISSOCK(ss.st_mode):
-                self.endpoints[str(sock)] = (ss.st_dev, ss.st_ino)
-        except (OSError, ValueError):
+            lfd=parent(lock)
+            with os.fdopen(os.open(lock.name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=lfd),'rb') as f:
+                ls=os.fstat(f.fileno())
+                if not stat.S_ISREG(ls.st_mode) or ls.st_nlink!=1 or f.read(64).strip()!=str(child.pid).encode():return
+            self.endpoints.setdefault(str(lock),directory_identity(ls))
+            sfd=parent(sock);ss=os.stat(sock.name,dir_fd=sfd,follow_symlinks=False)
+            if stat.S_ISSOCK(ss.st_mode) and str(sock) not in self.endpoints:
+                # The kernel socket inode (not the filesystem inode) must be
+                # held by our X server before we remember its directory entry.
+                owned={r.split()[6] for r in Path('/proc/net/unix').read_text().splitlines()[1:]
+                       if len(r.split())>=8 and r.split()[7]==str(sock)}
+                for fp in Path(f'/proc/{child.pid}/fd').glob('*'):
+                    try: link=os.readlink(fp)
+                    except FileNotFoundError: continue
+                    if link in {'socket:['+i+']' for i in owned}:
+                        self.endpoints[str(sock)]=directory_identity(ss);break
+        except FileNotFoundError:
             pass
 
     def listener_owned(self, name, port):
@@ -189,7 +256,7 @@ class Session:
             x, y, width, height = [int(values[k]) for k in ('X', 'Y', 'WIDTH', 'HEIGHT')]
             if self.a.no_fit_window or (width == w and height == h and -24 <= x <= 80 and self.a.window_top_offset - 24 <= y <= self.a.window_top_offset + 80):
                 values['desktop'] = self.a.geometry
-                (self.root / 'geometry.json').write_text(json.dumps(values))
+                self.store.write('geometry.json', json.dumps(values))
                 return values
         return None
 
@@ -209,11 +276,12 @@ class Session:
                 # Active listeners still prevent binding; post-start PID/inode ownership checks guard against races.
                 probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 probe.bind((host, port))
-        web = self.root / 'web'
-        web.mkdir(mode=0o700)
+        web = self.store.mkdir('web')
+        web_fd = self.store.dirs['web'][0]
         for source in Path('/opt/noVNC').iterdir():
-            (web / source.name).symlink_to(source)
-        (web / 'session-id').write_text(self.token)
+            os.symlink(source,source.name,dir_fd=web_fd)
+        with os.fdopen(os.open('session-id',os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=web_fd),'w') as f:
+            f.write(self.token)
         limit = resource.getrlimit(resource.RLIMIT_NOFILE)
         resource.setrlimit(resource.RLIMIT_NOFILE, (min(limit[0], 1024), limit[1]))
         self.start('xvfb', ['Xvfb', a.display, '-screen', '0', a.geometry + 'x24', '-nolisten', 'tcp', '-ac'])
@@ -226,13 +294,17 @@ class Session:
             time.sleep(0.05)
         self.capture_endpoints()
         config = self.root / 'twmrc'
-        config.write_text('NoGrabServer\nRestartPreviousState\nDecorateTransients\nRandomPlacement\nNoHighlight\n' + ''.join(x + ' "fixed"\n' for x in ['TitleFont', 'ResizeFont', 'MenuFont', 'IconFont', 'IconManagerFont']))
+        self.store.write('twmrc', 'NoGrabServer\nRestartPreviousState\nDecorateTransients\nRandomPlacement\nNoHighlight\n' + ''.join(x + ' "fixed"\n' for x in ['TitleFont', 'ResizeFont', 'MenuFont', 'IconFont', 'IconManagerFont']))
         self.start('wm', ['env', 'LC_ALL=C', 'twm', '-f', str(config)])
         auth_args = ['-nopw']
         if a.password:
             auth_file = self.root / 'vnc.passwd'
-            self.run(['x11vnc', '-storepasswd', a.password, str(auth_file)]).check_returncode()
-            auth_file.chmod(0o600)
+            fd=self.store.new('vnc.passwd')
+            try:
+                auth=subprocess.run(['x11vnc','-storepasswd',a.password,f'/proc/self/fd/{fd}'],
+                                    env=self.env,capture_output=True,timeout=3,pass_fds=(fd,))
+                if auth.returncode or os.fstat(fd).st_size!=8:raise RuntimeError('creating the private VNC password file failed')
+            finally:os.close(fd)
             auth_args = ['-rfbauth', str(auth_file)]
         self.start('vnc', ['x11vnc', '-display', a.display, '-rfbport', str(a.vnc_port), '-localhost',
                            '-forever', '-shared', '-noxdamage', '-noxrecord', '-quiet'] + auth_args)
@@ -263,70 +335,92 @@ class Session:
         self.ready = True
         emit('BandageNG GUI is ready.')
         emit(f'Main window: {g["WIDTH"]}x{g["HEIGHT"]} at {g["X"]},{g["Y"]} within {a.geometry} ({"native" if a.no_fit_window else "fit"}).')
-        (self.root / 'window-layout.log').write_text(json.dumps(g))
+        self.store.write('window-layout.log', json.dumps(g))
         while True:
             if self.stopping:
                 raise InterruptedError()
-            app = self.children['app']
-            if app.poll() == 0:
+            if self.check(allow_app_exit=True) == 0:
                 return 0
-            self.check()
             time.sleep(0.1)
 
     def cleanup(self):
+        if self.cleaned:return
         reason = 'Ctrl-C' if self.stopping == signal.SIGINT else 'TERM' if self.stopping else 'exit'
         emit(f'Stopping BandageNG GUI ({reason}).')
-        # An early INT may precede Xvfb socket creation; wait briefly and record only endpoints with matching PID ownership.
+        errors=[]
+        def fail(error):
+            text=str(error)
+            if text not in errors:errors.append(text);emit('ERROR: cleanup: '+text)
         if 'xvfb' in self.children:
-            for _ in range(10):
-                self.capture_endpoints()
-                if len(self.endpoints) == 2 or self.children['xvfb'].poll() is not None:
-                    break
-                time.sleep(0.05)
-        for child in reversed(list(self.children.values())):
             try:
-                os.killpg(child.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-        deadline = time.monotonic() + 3
-        while time.monotonic() < deadline and any(c.poll() is None for c in self.children.values()):
-            time.sleep(0.05)
-        for child in self.children.values():
-            try:
-                os.killpg(child.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            child.wait(timeout=2)
-        for name, identity in self.endpoints.items():
-            path = Path(name)
-            try:
-                info = path.lstat()
-                if not stat.S_ISLNK(info.st_mode) and (info.st_dev, info.st_ino) == identity:
-                    path.unlink()
-            except FileNotFoundError:
-                pass
-        (self.root / 'vnc.passwd').unlink(missing_ok=True)
+                for _ in range(10):
+                    self.capture_endpoints()
+                    if len(self.endpoints)==2 or self.children['xvfb'].poll() is not None:break
+                    time.sleep(.05)
+            except (OSError,RuntimeError) as e:fail(e)
+        stop_groups(self,fail)
+        if not errors:
+            for name,identity in self.endpoints.items():
+                path=Path(name)
+                try:
+                    parent,origin=self.endpoint_parents[str(path.parent)]
+                    fd=open_directory(path.parent)
+                    try:
+                        if directory_identity(os.fstat(fd))!=origin:raise RuntimeError('endpoint parent changed; retained: '+name)
+                    finally:os.close(fd)
+                    st=os.stat(path.name,dir_fd=parent,follow_symlinks=False)
+                    if stat.S_ISLNK(st.st_mode) or directory_identity(st)!=identity:
+                        raise RuntimeError('endpoint replaced; retained: '+name)
+                    os.unlink(path.name,dir_fd=parent)
+                except FileNotFoundError:pass
+                except (OSError,RuntimeError) as e:fail(e)
         for log in self.logs:
-            log.close()
+            try:log.close()
+            except OSError as e:fail(e)
+        try:self.store.unlink('vnc.passwd')
+        except (OSError,RuntimeError) as e:fail(e)
+        if not errors and self.runtime is not self.store:
+            try:self.runtime.finish(False)
+            except (OSError,RuntimeError) as e:fail(f'private runtime retained at {self.runtime.path}: {e}')
+        if not errors:
+            try:self.store.finish(bool(self.a.log_dir) or self.failed)
+            except (OSError,RuntimeError) as e:fail(e)
+        if errors:raise RuntimeError('; '.join(errors)+'; diagnostics retained: '+str(self.root))
+        self.cleaned=True
         emit('stopped; owned process groups and display endpoints cleaned')
+
+    def close(self):
+        for fd,_ in self.endpoint_parents.values():os.close(fd)
+        self.endpoint_parents.clear()
+        if self.runtime is not self.store:self.runtime.close()
+        self.store.close()
 
 
 def main():
-    session = Session(arguments())
-    result = 1
+    try:session=Session(arguments())
+    except (ValueError,RuntimeError,OSError) as error:
+        emit(f'ERROR: cannot create private GUI session: {error}');return 1
+    result=1
     try:
-        result = session.serve()
+        result=session.serve()
     except InterruptedError:
-        result = 128 + session.stopping
+        result=128+session.stopping
     except Exception as error:
+        session.failed=True
         emit(f'ERROR: {error}')
         for name in session.children:
-            path = session.root / (name + '.log')
-            tail = path.read_text(errors='replace').splitlines()[-10:]
-            emit(f'{name} log tail:\n' + '\n'.join(tail))
+            try:emit(f'{name} log tail:\n'+session.store.tail(name+'.log'))
+            except (OSError,RuntimeError) as e:emit(f'{name} diagnostics unavailable: {e}')
     finally:
-        session.cleanup()
-    return result
+        try:session.cleanup()
+        except Exception as e:
+            emit(f'ERROR: cleanup incomplete: {e}')
+            if result==0:result=1
+        try:session.close()
+        except Exception as e:
+            emit(f'ERROR: session handle close: {e}')
+            if result==0:result=1
+    return 128+session.stopping if result==0 and session.stopping else result
 
 
 if __name__ == '__main__':

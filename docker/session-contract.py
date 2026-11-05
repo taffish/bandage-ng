@@ -7,6 +7,8 @@ from pathlib import Path
 import signal
 import socket
 import stat
+import subprocess
+import types
 import sys
 import tempfile
 import threading
@@ -43,6 +45,16 @@ def privacy():
         session.cleanup()
     os.umask(before)
     assert len(set(roots)) == 2
+    with tempfile.TemporaryDirectory(prefix='bandage-log-contract-') as t:
+        a=args(':1261');a.log_dir=Path(t)/'private logs with spaces'
+        session=gui.Session(a);scratch=session.runtime.path
+        try:
+            assert scratch.parent==Path('/tmp') and scratch!=session.root and scratch.stat().st_mode & 0o777==0o700
+            subprocess.run([sys.executable,'/usr/local/libexec/bandage-ng/search-contract.py','blast'],
+                           env=session.env,cwd=str(a.log_dir),check=True,timeout=25)
+            session.cleanup();session.cleanup()
+            assert not os.path.lexists(scratch) and session.root.is_dir()
+        finally:session.close()
     # Preserve foreign locks and broken symlinks; remove only sentinels created by this probe.
     endpoint = Path('/tmp/.X1262-lock')
     assert not os.path.lexists(endpoint)
@@ -113,4 +125,61 @@ def early():
     print('early PASS: INT/TERM before registration and forced-kill ownership cleanup')
 
 
-{'privacy': privacy, 'protocol': protocol, 'early': early}[sys.argv[1]]()
+
+def supervision():
+    def child(code):
+        return types.SimpleNamespace(poll=lambda:code,returncode=code)
+    # A simultaneous clean main-window exit cannot hide a critical support exit.
+    state=object.__new__(gui.Session);state.root=Path('/tmp');state.ready=True;state.stopping=0
+    for app_rc,wm_rc,allowed,success in [(0,None,True,True),(0,0,True,False),(0,42,True,False),
+                                         (None,42,True,False),(9,None,True,False),(0,None,False,False)]:
+        state.children={'wm':child(wm_rc),'app':child(app_rc)}
+        try:
+            rc=state.check(allow_app_exit=allowed)
+            assert success and rc==0
+        except RuntimeError as error:
+            assert not success
+            assert ('window-manager' if wm_rc is not None else 'app') in str(error)
+    with tempfile.TemporaryDirectory(prefix='bandage-contract-') as tmp:
+        base=Path(tmp);parent=base/'logs';other=base/'outside';other.mkdir()
+        a=args(':1266');a.log_dir=parent;s=gui.Session(a)
+        try:
+            s.store.write('vnc.passwd','only-owned')
+            saved=base/'moved';parent.rename(saved);parent.symlink_to(other)
+            outside=other/s.root.name;outside.mkdir();sentinel=outside/'vnc.passwd';sentinel.write_text('never delete')
+            try:s.cleanup()
+            except (OSError,RuntimeError):pass
+            else:raise AssertionError('reported success on replaced parent')
+            assert not s.cleaned and sentinel.read_text()=='never delete' and (saved/s.root.name/'vnc.passwd').is_file()
+            parent.unlink();saved.rename(parent);s.cleanup();s.cleanup()
+            assert not (s.root/'vnc.passwd').exists() and sentinel.read_text()=='never delete'
+        finally:s.close()
+        # A timeout must not skip reaping siblings. An unknown endpoint must
+        # remain untouched and prevent the success marker; owner recovery can retry.
+        a=args(':1267');a.log_dir=parent;s=gui.Session(a)
+        try:
+            s.start('worker',['sleep','25']);worker=s.children['worker']
+            class Timed:
+                pid=2147483000
+                def poll(self):return 0
+                def wait(self,timeout):raise subprocess.TimeoutExpired(['fixture'],timeout)
+            s.children['timeout']=Timed()
+            try:s.cleanup()
+            except RuntimeError as error:assert 'timeout' in str(error)
+            else:raise AssertionError('reported success on wait timeout')
+            assert worker.poll() is not None and not s.cleaned
+            del s.children['timeout']
+            endpoint=base/'owned.lock';endpoint.write_text('owned');fd=gui.open_directory(base)
+            s.endpoint_parents[str(base)]=(fd,gui.directory_identity(os.fstat(fd)))
+            s.endpoints[str(endpoint)]=gui.directory_identity(endpoint.stat())
+            original=base/'original';endpoint.rename(original);endpoint.symlink_to(sentinel)
+            try:s.cleanup()
+            except RuntimeError as error:assert 'endpoint replaced' in str(error)
+            else:raise AssertionError('accepted foreign endpoint')
+            assert sentinel.read_text()=='never delete' and endpoint.is_symlink() and not s.cleaned
+            endpoint.unlink();original.rename(endpoint);s.cleanup();assert not endpoint.exists()
+        finally:s.close()
+    print('supervision PASS: failure precedence, timeout, sibling reaping, foreign endpoints, parent symlink, safe retry')
+
+
+{'privacy': privacy, 'protocol': protocol, 'early': early, 'supervision':supervision}[sys.argv[1]]()

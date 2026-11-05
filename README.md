@@ -8,9 +8,9 @@ Package identity:
 - name: `bandage-ng`
 - command: `taf-bandage-ng`
 - kind: `tool`
-- version: `2026.10.1-r1`
+- version: `2026.11.1-r1`
 - TAFFISH packaging license: Apache-2.0
-- upstream release: BandageNG `v2026.10.1`
+- upstream release: BandageNG `v2026.11.1`
 - native image platform: `linux/amd64`
 
 ## What This App Packages
@@ -25,10 +25,7 @@ subcommands. This app provides both surfaces:
 - `bandage-ng-smoke`: packaging and GUI-lifecycle self-test;
 - BLAST+, minimap2, and HMMER, which BandageNG invokes for graph searches.
 
-Version `2026.10.1` fixes integer `dp`/`DP` coverage tags in GFA files while
-retaining floating-point values. Connected-component scopes from `2026.9.1`
-remain available. The official upstream executable and algorithms are unchanged
-by this packaging.
+Version `2026.11.1` makes graph searches selectable on the command line: BLAST (the default), minimap2 and HMMER. The desktop Graph search dialog adds Select all / Deselect all query controls. Integer/floating-point GFA depth and connected-component scopes remain available. The official AppImage and the upstream algorithms are unmodified.
 
 ## Scope
 
@@ -54,16 +51,17 @@ For a local unpublished candidate, `taf install --from .` is available from the
 app checkout. `docs/help.md` intentionally documents only installed-wrapper
 commands.
 
-For local GUI development, do not use long-running `taf run` with TAFFISH
-0.11.0: this candidate's audit found buffered child output and Ctrl-C returning
-1 rather than the session contract's 130 (no container remained in that probe).
+With TAFFISH 0.11.0 the development command `taf run` produced a headless
+SVG, but did not stream the GUI URL before interruption and returned 1 on
+Ctrl-C. For an interactive desktop use the built or installed launcher: it
+streams the startup card and returns 130 on Ctrl-C.
 Build and use the real target wrapper instead:
 
 ```sh
 taf build
 TAFFISH_DOCKER_RUN_ARGS="-p 127.0.0.1:8765:5801" \
 TAFFISH_CONTAINER_BACKEND=docker \
-target/taf-bandage-ng-v2026.10.1-r1 bandage-ng-gui \
+target/taf-bandage-ng-v2026.11.1-r1 bandage-ng-gui \
   --port 5801 --host-port 8765
 ```
 
@@ -120,8 +118,7 @@ terminal Ctrl-C for normal interactive shutdown; PID-only service-manager
 integration is not supported by these wrapper examples.
 Owned process groups and recorded X11 socket/lock identities are cleaned even
 after early interruption; occupied/foreign endpoints are refused, not removed.
-Use `--log-dir DIRECTORY` under a writable host bind to retain private logs;
-default temporary logs disappear when a disposable container exits.
+Temporary sessions are removed after a clean stop. Use `--log-dir DIRECTORY` under a writable host bind for private logs and diagnostics. Use a physical directory path (no symlink parents). Replaced endpoints or directory identities, or unconfirmed child termination, fail closed and retain diagnostics; do not remove unfamiliar files. A numeric UID without a local account receives a private NSS mapping for D-Bus inside the session only.
 
 The default desktop is `1440x900`. The main workbench is fitted below a
 48-pixel top safe area so its title and menus remain clear of noVNC chrome.
@@ -145,7 +142,7 @@ site reverse proxy is the preferred boundary.
 | CLI/headless | Supported; app requests `linux/amd64` | Supported; app requests `linux/amd64` | Supported on amd64 Linux | Docker/Podman on arm64 use emulation, not native arm64 |
 | GUI/noVNC | Host loopback `-p HOST:5801` | Host loopback `-p HOST:5801` | Host-network loopback, no `-p` | Use an unused host port; site firewall policy still applies |
 | Session signals | App embeds `--init`; helper handles INT/TERM | Helper handles INT/TERM without a host `catatonit` dependency | Helper handles INT/TERM in the SIF | Complete critical-process cleanup is part of the smoke contract |
-| Writable state | Current directory/output bind plus `/tmp` | Current directory/output bind plus `/tmp` | Current directory/output bind plus SIF runtime `/tmp` | GUI config, HOME, logs, and runtime state are redirected to session `/tmp` |
+| Writable state | Current directory/output bind plus `/tmp` | Current directory/output bind plus `/tmp` | Current directory/output bind plus SIF runtime `/tmp` | Temporary state stays private under `/tmp`; only an explicit `--log-dir` retains logs on the writable bind |
 
 The container has only a native `linux/amd64` build because the official
 upstream AppImage is an x86-64 ELF. The backend entries in `src/main.taf`
@@ -160,7 +157,9 @@ taf-bandage-ng bandage-ng info graph.gfa
 taf-bandage-ng bandage-ng image graph.gfa graph.svg
 taf-bandage-ng bandage-ng reduce graph.gfa reduced.gfa
 taf-bandage-ng bandage-ng layout graph.gfa graph.layout
-taf-bandage-ng bandage-ng querypaths graph.gfa queries.fa result
+taf-bandage-ng bandage-ng querypaths graph.gfa queries.fa result --searcher blast
+taf-bandage-ng bandage-ng querypaths graph.gfa long.fa long-result --searcher minimap2
+taf-bandage-ng bandage-ng querypaths graph.gfa family.hmm hmm-result --searcher hmmer
 ```
 
 TAFFISH 0.11.0 automatic command mode removes ordinary shell quoting before
@@ -172,6 +171,8 @@ exact form is used by the real-wrapper backend checks:
 taf-bandage-ng bandage-ng image \
   '"graph with spaces.gfa"' '"output with spaces.svg"'
 ```
+
+`--scope aroundhits --query FILE` and `--labelhits` apply to the selected searcher; use `--searchp` for its options. Legacy `--scope aroundblast`, `--blasthits` and `--blastp` are BLAST-only. In the Graph search dialog, Select all / Deselect all applies to the query list.
 
 Draw the component containing node `a1`:
 
@@ -204,12 +205,13 @@ taf-bandage-ng hmmsearch -h
 | Task | Input | Key output |
 | --- | --- | --- |
 | GUI/load, info, image, reduce, layout | GFA/FASTG graph | interactive view, text summary, `.svg`/`.png`/`.jpg`, GFA, `.layout`/`.tsv` |
-| querypaths | graph plus query FASTA | TSV prefix and optional FASTA files |
+| querypaths | graph plus query FASTA (BLAST/minimap2) or HMM profile (HMMER) | TSV prefix and optional FASTA files |
 | GUI Logan download | user-selected Logan accession and unitigs/contigs choice | one `.fa.zst` in a user-selected writable directory |
 
 Run in a writable host directory or use an explicit backend bind for persistent
-outputs. Configuration, HOME, logs and runtime state use a private session root:
-by default `/tmp/bandage-ng-gui-*`, or a unique child of an explicit `--log-dir`.
+outputs. HOME, configuration, and temporary graph-search indexes use a private
+session under `/tmp`, independent of spaces in the project or log directory.
+`--log-dir` retains just the requested private diagnostics, not the temporary indexes.
 With Docker's default root user, persistent private logs are root-owned; use a
 site-approved matching host UID/GID or inspect them through Docker. The helper
 does not loosen existing directory permissions or change ownership.
@@ -229,18 +231,18 @@ writable mounted destination.
 
 BLAST+, minimap2, and HMMER remain installed because upstream source invokes
 `makeblastdb`, `blastn`, `tblastn`, `minimap2`, `nhmmer`, and `hmmsearch` from
-GUI search workflows. Removing them merely to shrink the image would leave
+the desktop and the new command-line searchers. These commands build temporary search inputs from your graph; a FASTA or HMM is a project input, not an automatically downloaded model. Removing them merely to shrink the image would leave
 advertised upstream functionality incomplete.
 
 ## Image and Provenance
 
 The Dockerfile uses the exact amd64 manifest for `debian:13-slim`, downloads
-the official `BandageNG-Linux-4ac44b0.AppImage`, verifies SHA-256
-`8db0a2f0ee7c1fadd8c76b88ea41be721116b94a30d9ecc9ed6c091e5ebb608a`,
+the official `BandageNG-Linux-5004d97.AppImage`, verifies SHA-256
+`b70ca8e9afa765c9aa5a0cfdb14f88858de47f0e642a36620acae9e8ed011205`,
 and extracts its SquashFS payload at offset `944632`. It records:
 
-- upstream tag `v2026.10.1`;
-- upstream commit `4ac44b0cecbc056a212e8d65d27e3fcf4c0ebbc7`;
+- upstream tag `v2026.11.1`;
+- upstream commit `5004d97569995dfbdc58a28c773f1a085a238bdf`;
 - asset name, digest, and extraction offset;
 - the pinned upstream GPL-3.0 license text.
 
@@ -248,6 +250,9 @@ The noVNC `1.7.0` and websockify `0.13.0` source archives are independently
 checksummed. Debian build caches do not enter the final image, and apt lists are
 removed in the same installation layers. The lightweight `twm` window manager
 avoids pulling a larger desktop/rendering stack solely for window placement.
+The tested amd64 Docker image is 658,684,746 bytes (uncompressed engine
+size); its Apptainer SIF is 217,780,224 bytes. These are measurements of
+this build, not guaranteed download sizes.
 Fixed digests verify downloaded bytes, not permanent upstream retention.
 Debian APT dependencies come from live repositories and can change over time;
 the Dockerfile identifies this rebuild boundary. A future build failure needs
@@ -256,11 +261,11 @@ fresh source/repository checks, not an unchecked checksum replacement.
 ## Testing
 
 The manifest smoke suite runs each command in a fresh offline container. It
-checks identity/provenance, integer/floating GFA depth preservation, upstream and launcher versions, every packaged
+checks real BLAST/minimap2/nucleotide and protein HMMER results, generic and legacy search switches, identity/provenance, integer/floating GFA depth preservation, upstream and launcher versions, every packaged
 external search executable, a tiny GFA info path, connected-component
 `reduce`, connected-component SVG rendering, GUI starting-before-ready,
 HTTP/window readiness, fitted geometry, TERM 143, startup INT 130, invalid
-arguments, and window-manager failure before and after readiness.
+arguments, window-manager failure before/after readiness, support-process priority on Quit, closed output, wait failure and foreign/symlink preservation.
 
 The same exact commands are also run with a read-only image root and only an
 explicit writable `/tmp`. Docker/Podman receipts, an actual read-only Apptainer
@@ -297,5 +302,5 @@ citation as TBD. For the original Bandage publication, cite Wick et al. (2015),
 PMID 26099265.
 
 - source: <https://github.com/asl/BandageNG>
-- release: <https://github.com/asl/BandageNG/releases/tag/v2026.10.1>
+- release: <https://github.com/asl/BandageNG/releases/tag/v2026.11.1>
 - documentation: <https://github.com/asl/BandageNG/wiki>

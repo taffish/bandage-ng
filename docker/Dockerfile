@@ -50,10 +50,10 @@ FROM --platform=$BANDAGENG_IMAGE_PLATFORM ${DEBIAN_IMAGE} AS bandage
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-ARG BANDAGENG_VERSION=2026.10.1
-ARG BANDAGENG_UPSTREAM_COMMIT=4ac44b0cecbc056a212e8d65d27e3fcf4c0ebbc7
-ARG BANDAGENG_APPIMAGE_COMMIT=4ac44b0
-ARG BANDAGENG_APPIMAGE_SHA256=8db0a2f0ee7c1fadd8c76b88ea41be721116b94a30d9ecc9ed6c091e5ebb608a
+ARG BANDAGENG_VERSION=2026.11.1
+ARG BANDAGENG_UPSTREAM_COMMIT=5004d97569995dfbdc58a28c773f1a085a238bdf
+ARG BANDAGENG_APPIMAGE_COMMIT=5004d97
+ARG BANDAGENG_APPIMAGE_SHA256=b70ca8e9afa765c9aa5a0cfdb14f88858de47f0e642a36620acae9e8ed011205
 ARG BANDAGENG_APPIMAGE_SQUASHFS_OFFSET=944632
 ARG BANDAGENG_COPYING_SHA256=8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903
 
@@ -117,6 +117,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked set -eux; \
         libgl1 \
         libglib2.0-0 \
         libnss3 \
+        libnss-wrapper \
         libopengl0 \
         libx11-6 \
         libxkbcommon-x11-0 \
@@ -144,10 +145,13 @@ COPY docker/bandage-ng-gui /usr/local/bin/bandage-ng-gui
 COPY docker/bandage-ng-smoke /usr/local/bin/bandage-ng-smoke
 COPY docker/rfb-probe.py /usr/local/libexec/bandage-ng/rfb-probe.py
 COPY docker/session-contract.py /usr/local/libexec/bandage-ng/session-contract.py
+COPY docker/bandage_session.py /usr/local/libexec/bandage-ng/bandage_session.py
+COPY docker/search-contract.py /usr/local/libexec/bandage-ng/search-contract.py
 
 RUN set -eux; \
     printf '%s\n' '#!/bin/sh' 'exec /opt/websockify/run "$@"' > /usr/local/bin/websockify; \
-    chmod +x /opt/bandage-ng/AppRun /opt/websockify/run /usr/local/bin/BandageNG /usr/local/bin/bandage-ng /usr/local/bin/bandage-ng-gui /usr/local/bin/bandage-ng-smoke /usr/local/bin/websockify; \
+    chmod 0755 /usr/local/libexec /usr/local/libexec/bandage-ng /opt/bandage-ng/AppRun /opt/websockify/run /usr/local/bin/BandageNG /usr/local/bin/bandage-ng /usr/local/bin/bandage-ng-gui /usr/local/bin/bandage-ng-smoke /usr/local/bin/websockify; \
+    chmod 0644 /usr/local/libexec/bandage-ng/*.py; \
     command -v BandageNG; \
     command -v bandage-ng; \
     command -v bandage-ng-gui; \
@@ -167,7 +171,7 @@ RUN set -eux; \
 
 WORKDIR /root
 
-ENV BANDAGENG_VERSION=2026.10.1
+ENV BANDAGENG_VERSION=2026.11.1
 ENV LANG=C.UTF-8
 ENV LC_ALL=C.UTF-8
 ENV QT_XKB_CONFIG_ROOT=/usr/share/X11/xkb

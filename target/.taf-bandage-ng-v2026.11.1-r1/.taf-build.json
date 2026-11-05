@@ -1,0 +1,6 @@
+{
+  "artifact": "taf-bandage-ng-v2026.11.1-r1",
+  "schema": "taffish.build/v1",
+  "source_sha256": "12b02ee5778a3d1b2e0a115389dd035ea9b6a38589ba08bf5e9976cf10f8ec16",
+  "wrapper_sha256": "21cafdc64831673cd49d7da8f66e1fda3a100657e3379a47efa3c8fe9a710bc1"
+}

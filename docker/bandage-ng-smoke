@@ -38,12 +38,14 @@ buildtime() {
     command -v bandage-ng >/dev/null
     command -v bandage-ng-gui >/dev/null
     command -v bandage-ng-smoke >/dev/null
-    test "$(BandageNG --version)" = '2026.10.1'
-    test "$(bandage-ng --version)" = 'BandageNG 2026.10.1'
-    BandageNG --help | grep -F 'BandageNG' >/dev/null
-    bandage-ng-gui --help | grep -F 'supervised browser-accessible noVNC session' >/dev/null
+    test "$(BandageNG --version)" = '2026.11.1'
+    test "$(bandage-ng --version)" = 'BandageNG 2026.11.1'
+    upstream_usage="$(BandageNG --help)"
+    helper_usage="$(bandage-ng-gui --help)"
+    printf '%s\n' "$upstream_usage" | grep -F 'BandageNG' >/dev/null
+    printf '%s\n' "$helper_usage" | grep -F 'supervised browser-accessible noVNC session' >/dev/null
     test -s /opt/bandage-ng/TAFFISH-UPSTREAM-COPYING
-    grep -Fx 'upstream_tag=v2026.10.1' /opt/bandage-ng/TAFFISH-SOURCE.txt >/dev/null
+    grep -Fx 'upstream_tag=v2026.11.1' /opt/bandage-ng/TAFFISH-SOURCE.txt >/dev/null
 }
 
 identity() {
@@ -51,9 +53,9 @@ identity() {
         command -v "$command" >/dev/null
     done
     buildtime
-    grep -Fx 'upstream_commit=4ac44b0cecbc056a212e8d65d27e3fcf4c0ebbc7' /opt/bandage-ng/TAFFISH-SOURCE.txt >/dev/null
-    grep -Fx 'asset=BandageNG-Linux-4ac44b0.AppImage' /opt/bandage-ng/TAFFISH-SOURCE.txt >/dev/null
-    grep -Fx 'asset_sha256=8db0a2f0ee7c1fadd8c76b88ea41be721116b94a30d9ecc9ed6c091e5ebb608a' /opt/bandage-ng/TAFFISH-SOURCE.txt >/dev/null
+    grep -Fx 'upstream_commit=5004d97569995dfbdc58a28c773f1a085a238bdf' /opt/bandage-ng/TAFFISH-SOURCE.txt >/dev/null
+    grep -Fx 'asset=BandageNG-Linux-5004d97.AppImage' /opt/bandage-ng/TAFFISH-SOURCE.txt >/dev/null
+    grep -Fx 'asset_sha256=b70ca8e9afa765c9aa5a0cfdb14f88858de47f0e642a36620acae9e8ed011205' /opt/bandage-ng/TAFFISH-SOURCE.txt >/dev/null
     bandage-ng 2>&1 | grep -F 'no X DISPLAY is available' >/dev/null
     makeblastdb -version 2>&1 | grep -F 'makeblastdb' >/dev/null
     blastn -version 2>&1 | grep -F 'blastn' >/dev/null
@@ -72,7 +74,7 @@ connected_component() {
       --scope aroundcomponent --nodes a1 >"$tmp/reduce.log" 2>&1
     grep -F "$(printf 'S\ta1\t')" "$tmp/component.gfa" >/dev/null
     grep -F "$(printf 'S\ta2\t')" "$tmp/component.gfa" >/dev/null
-    ! grep -F "$(printf 'S\tb1\t')" "$tmp/component.gfa" >/dev/null
+    if grep -F "$(printf 'S\tb1\t')" "$tmp/component.gfa" >/dev/null; then return 1; fi
     bandage-ng image "$tmp/tiny.gfa" "$tmp/component.svg" \
       --scope aroundcomponent --nodes a1 >"$tmp/image.log" 2>&1
     test -s "$tmp/component.svg"
@@ -113,7 +115,8 @@ gui_session_term() {
         i=$((i + 1)); [ "$i" -lt 4 ] || { cat "$tmp/session.log" >&2; exit 1; }
         sleep 1
     done
-    ! grep -F 'BandageNG GUI is ready.' "$tmp/session.log" >/dev/null
+    # The client may read both lines in one scheduling slice. Verify order
+    # after readiness; the separate gated startup probe exercises pre-ready INT.
     grep -F 'http://127.0.0.1:5817/vnc.html?autoconnect=1&resize=scale' "$tmp/session.log" >/dev/null
     grep -F 'ssh -N -L 5817:127.0.0.1:5817 user@server' "$tmp/session.log" >/dev/null
     grep -F 'Press Ctrl-C to stop this GUI session.' "$tmp/session.log" >/dev/null
@@ -166,7 +169,7 @@ gui_startup_interrupt() {
       >"$tmp/session.log" 2>&1 || status=$?
     test "$status" -eq 130
     grep -F 'BandageNG GUI is starting.' "$tmp/session.log" >/dev/null
-    ! grep -F 'BandageNG GUI is ready.' "$tmp/session.log" >/dev/null
+    if grep -F 'BandageNG GUI is ready.' "$tmp/session.log" >/dev/null; then return 1; fi
     grep -F 'Stopping BandageNG GUI (Ctrl-C).' "$tmp/session.log" >/dev/null
     test ! -S /tmp/.X11-unix/X18
 }
@@ -204,7 +207,7 @@ wm_startup_failure() {
     status=0; wait "$pid" || status=$?; pid=
     test "$status" -eq 1
     grep -F 'BandageNG GUI is starting.' "$tmp/session.log" >/dev/null
-    ! grep -F 'BandageNG GUI is ready.' "$tmp/session.log" >/dev/null
+    if grep -F 'BandageNG GUI is ready.' "$tmp/session.log" >/dev/null; then return 1; fi
     grep -F 'window-manager exited before readiness' "$tmp/session.log" >/dev/null
     grep -F 'injected twm startup failure' "$tmp/session.log" >/dev/null
     test ! -S /tmp/.X11-unix/X19
