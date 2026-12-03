@@ -1,4 +1,4 @@
-taf-bandage-ng 2026.11.1-r1
+taf-bandage-ng 2026.12.1-r1
 
 Purpose:
   Inspect GFA/FASTG assembly graphs in a browser-served BandageNG desktop, or
@@ -44,12 +44,12 @@ Headless graph tasks:
   taf-bandage-ng bandage-ng info graph.gfa
   taf-bandage-ng bandage-ng image graph.gfa graph.svg
   taf-bandage-ng bandage-ng reduce graph.gfa reduced.gfa
-  taf-bandage-ng bandage-ng layout graph.gfa graph.layout
+  taf-bandage-ng bandage-ng layout graph.gfa graph.layout --layoutseed 42
   taf-bandage-ng bandage-ng querypaths graph.gfa queries.fa result --searcher blast
   taf-bandage-ng bandage-ng querypaths graph.gfa long.fa long-result --searcher minimap2
   taf-bandage-ng bandage-ng querypaths graph.gfa family.hmm hmm-result --searcher hmmer
 
-Paths containing spaces (TAFFISH 0.11.0):
+Paths containing spaces:
   Preserve each such path as a literal quoted argument:
     taf-bandage-ng bandage-ng image \
       '"graph with spaces.gfa"' '"output with spaces.svg"'
@@ -66,10 +66,11 @@ Inputs and outputs:
   --blasthits, --blastp and --scope aroundblast are BLAST-only legacy forms.
   Images: .svg, .png or .jpg. Layout output: .layout or .tsv.
   Reduce writes GFA; querypaths writes a TSV prefix and optional FASTA files.
+  --layoutseed N fixes the layout seed (N >= 0); omission uses a time-based seed.
   Work in a writable directory so output paths remain available on the host.
 
 Runtime boundaries:
-  The official Linux AppImage is native linux/amd64 only. Docker/Podman on
+  This package targets native linux/amd64. Docker/Podman on
   arm64 use app-declared amd64 emulation; this is not native arm64 support.
   Apptainer requires an amd64 Linux host.
   The GUI's Logan download action is explicit network I/O for one accession;

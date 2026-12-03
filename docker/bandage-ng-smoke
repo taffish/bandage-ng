@@ -38,14 +38,16 @@ buildtime() {
     command -v bandage-ng >/dev/null
     command -v bandage-ng-gui >/dev/null
     command -v bandage-ng-smoke >/dev/null
-    test "$(BandageNG --version)" = '2026.11.1'
-    test "$(bandage-ng --version)" = 'BandageNG 2026.11.1'
+    upstream_version="$(BandageNG --version)"
+    test "$upstream_version" = '2026.12.1'
+    launcher_version="$(bandage-ng --version)"
+    test "$launcher_version" = 'BandageNG 2026.12.1'
     upstream_usage="$(BandageNG --help)"
     helper_usage="$(bandage-ng-gui --help)"
     printf '%s\n' "$upstream_usage" | grep -F 'BandageNG' >/dev/null
     printf '%s\n' "$helper_usage" | grep -F 'supervised browser-accessible noVNC session' >/dev/null
     test -s /opt/bandage-ng/TAFFISH-UPSTREAM-COPYING
-    grep -Fx 'upstream_tag=v2026.11.1' /opt/bandage-ng/TAFFISH-SOURCE.txt >/dev/null
+    grep -Fx 'upstream_tag=v2026.12.1' /opt/bandage-ng/TAFFISH-SOURCE.txt >/dev/null
 }
 
 identity() {
@@ -53,9 +55,10 @@ identity() {
         command -v "$command" >/dev/null
     done
     buildtime
-    grep -Fx 'upstream_commit=5004d97569995dfbdc58a28c773f1a085a238bdf' /opt/bandage-ng/TAFFISH-SOURCE.txt >/dev/null
-    grep -Fx 'asset=BandageNG-Linux-5004d97.AppImage' /opt/bandage-ng/TAFFISH-SOURCE.txt >/dev/null
-    grep -Fx 'asset_sha256=b70ca8e9afa765c9aa5a0cfdb14f88858de47f0e642a36620acae9e8ed011205' /opt/bandage-ng/TAFFISH-SOURCE.txt >/dev/null
+    grep -Fx 'upstream_commit=735129c1b62d2e136515c2b480fa071f4727e418' /opt/bandage-ng/TAFFISH-SOURCE.txt >/dev/null
+    grep -Fx 'installation=fixed-source-with-export-only-patch' /opt/bandage-ng/TAFFISH-SOURCE.txt >/dev/null
+    grep -Fx 'source_sha256=d5076d3c4f53cddb27ba07e8678bfa11af819b4150e22afab913a37cbcadb620' /opt/bandage-ng/TAFFISH-SOURCE.txt >/dev/null
+    echo 'fe66142bc12815024e528809e76770dd6dd96a0731ed5664d7bb7ced6ea9209e  /opt/bandage-ng/gfa-export-length.patch' | sha256sum -c - >/dev/null
     bandage-ng 2>&1 | grep -F 'no X DISPLAY is available' >/dev/null
     makeblastdb -version 2>&1 | grep -F 'makeblastdb' >/dev/null
     blastn -version 2>&1 | grep -F 'blastn' >/dev/null

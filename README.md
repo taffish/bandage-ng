@@ -8,9 +8,9 @@ Package identity:
 - name: `bandage-ng`
 - command: `taf-bandage-ng`
 - kind: `tool`
-- version: `2026.11.1-r1`
+- version: `2026.12.1-r1`
 - TAFFISH packaging license: Apache-2.0
-- upstream release: BandageNG `v2026.11.1`
+- upstream release: BandageNG `v2026.12.1`
 - native image platform: `linux/amd64`
 
 ## What This App Packages
@@ -21,11 +21,18 @@ subcommands. This app provides both surfaces:
 
 - `bandage-ng-gui`: supervised Xvfb + twm + x11vnc + noVNC desktop;
 - `bandage-ng`: direct launcher with clearer no-display diagnostics;
-- `BandageNG`: unmodified upstream command through TAFFISH command mode;
+- `BandageNG`: upstream CLI through TAFFISH command mode, with the documented
+  export-only correction;
 - `bandage-ng-smoke`: packaging and GUI-lifecycle self-test;
 - BLAST+, minimap2, and HMMER, which BandageNG invokes for graph searches.
 
-Version `2026.11.1` makes graph searches selectable on the command line: BLAST (the default), minimap2 and HMMER. The desktop Graph search dialog adds Select all / Deselect all query controls. Integer/floating-point GFA depth and connected-component scopes remain available. The official AppImage and the upstream algorithms are unmodified.
+Version `2026.12.1` adds fixed layout seeds (`--layoutseed`), updates OGDF to
+2025.10, and reduces graph/sequence storage overhead. BLAST (the default),
+minimap2 and HMMER searches, desktop query selection, integer/floating-point GFA
+depth and connected-component scopes remain available. This package builds the
+fixed official source with a two-expression GFA export correction; layout,
+search and graph-analysis algorithms are unchanged. See
+[the public patch record](docker/PATCHES.md).
 
 ## Scope
 
@@ -51,17 +58,17 @@ For a local unpublished candidate, `taf install --from .` is available from the
 app checkout. `docs/help.md` intentionally documents only installed-wrapper
 commands.
 
-With TAFFISH 0.11.0 the development command `taf run` produced a headless
-SVG, but did not stream the GUI URL before interruption and returned 1 on
-Ctrl-C. For an interactive desktop use the built or installed launcher: it
-streams the startup card and returns 130 on Ctrl-C.
+For an interactive desktop use the built or installed launcher, which streams
+the startup card and returns 130 on Ctrl-C. The short-running `taf run` command
+is also suitable for headless operations; do not infer identical long-running
+signal and output behavior from it.
 Build and use the real target wrapper instead:
 
 ```sh
 taf build
 TAFFISH_DOCKER_RUN_ARGS="-p 127.0.0.1:8765:5801" \
 TAFFISH_CONTAINER_BACKEND=docker \
-target/taf-bandage-ng-v2026.11.1-r1 bandage-ng-gui \
+target/taf-bandage-ng-v2026.12.1-r1 bandage-ng-gui \
   --port 5801 --host-port 8765
 ```
 
@@ -144,8 +151,9 @@ site reverse proxy is the preferred boundary.
 | Session signals | App embeds `--init`; helper handles INT/TERM | Helper handles INT/TERM without a host `catatonit` dependency | Helper handles INT/TERM in the SIF | Complete critical-process cleanup is part of the smoke contract |
 | Writable state | Current directory/output bind plus `/tmp` | Current directory/output bind plus `/tmp` | Current directory/output bind plus SIF runtime `/tmp` | Temporary state stays private under `/tmp`; only an explicit `--log-dir` retains logs on the writable bind |
 
-The container has only a native `linux/amd64` build because the official
-upstream AppImage is an x86-64 ELF. The backend entries in `src/main.taf`
+This successor retains the app's native `linux/amd64` support scope; switching
+from the official x86-64 AppImage to source compilation does not itself establish
+support for another architecture. The backend entries in `src/main.taf`
 supply `--platform linux/amd64` to Docker and Podman, while `--init` is
 Docker-only. Podman therefore does not require host `catatonit`; users do not
 need to repeat these app-intrinsic arguments.
@@ -156,13 +164,14 @@ need to repeat these app-intrinsic arguments.
 taf-bandage-ng bandage-ng info graph.gfa
 taf-bandage-ng bandage-ng image graph.gfa graph.svg
 taf-bandage-ng bandage-ng reduce graph.gfa reduced.gfa
-taf-bandage-ng bandage-ng layout graph.gfa graph.layout
+taf-bandage-ng bandage-ng layout graph.gfa graph.layout --layoutseed 42
+taf-bandage-ng bandage-ng info graph.gfa --memory
 taf-bandage-ng bandage-ng querypaths graph.gfa queries.fa result --searcher blast
 taf-bandage-ng bandage-ng querypaths graph.gfa long.fa long-result --searcher minimap2
 taf-bandage-ng bandage-ng querypaths graph.gfa family.hmm hmm-result --searcher hmmer
 ```
 
-TAFFISH 0.11.0 automatic command mode removes ordinary shell quoting before
+TAFFISH automatic command mode removes ordinary shell quoting before
 the container command is reconstructed. For an input or output path containing
 spaces, preserve literal double quotes inside a shell-quoted argument. This
 exact form is used by the real-wrapper backend checks:
@@ -183,6 +192,12 @@ taf-bandage-ng bandage-ng image graph.gfa component.svg \
 
 `--nodes`, `--path`, and `--walk` accept comma-separated seeds and can be
 combined. At least one seed is required with `--scope aroundcomponent`.
+
+`--layoutseed N` accepts a non-negative integer, including zero, for reproducible
+layout with the same graph and options. Omission uses a time-based seed; this is
+not a promise of identical layouts across upstream versions or architectures.
+`info --memory` adds approximate storage and resident-memory measurements, not
+a scientific graph statistic or a guaranteed peak-memory estimate.
 
 Option-leading arguments for the default upstream executable go after the
 TAFFISH separator:
@@ -229,30 +244,49 @@ versioned shared database, or a reusable catalog; it is not invoked by smoke or
 offline graph commands. Users must review the Logan data terms and select a
 writable mounted destination.
 
+The Help/online BLAST actions open external URLs through a desktop browser;
+this minimal noVNC image does not include a general web browser or relay those
+URLs to your host browser. Use the upstream documentation or NCBI website in
+your own browser. Local graph searches do not send sequences to those sites.
+
 BLAST+, minimap2, and HMMER remain installed because upstream source invokes
 `makeblastdb`, `blastn`, `tblastn`, `minimap2`, `nhmmer`, and `hmmsearch` from
-the desktop and the new command-line searchers. These commands build temporary search inputs from your graph; a FASTA or HMM is a project input, not an automatically downloaded model. Removing them merely to shrink the image would leave
+the desktop and the command-line searchers. Its Linux executable discovery also
+requires `which`, included in the explicit smoke inventory. These commands build temporary search inputs from your graph; a FASTA or HMM is a project input, not an automatically downloaded model. Removing them merely to shrink the image would leave
 advertised upstream functionality incomplete.
 
 ## Image and Provenance
 
-The Dockerfile uses the exact amd64 manifest for `debian:13-slim`, downloads
-the official `BandageNG-Linux-5004d97.AppImage`, verifies SHA-256
-`b70ca8e9afa765c9aa5a0cfdb14f88858de47f0e642a36620acae9e8ed011205`,
-and extracts its SquashFS payload at offset `944632`. It records:
+The Dockerfile uses the exact amd64 manifest for `debian:13-slim` and compiles
+the fixed official source archive, SHA-256
+`d5076d3c4f53cddb27ba07e8678bfa11af819b4150e22afab913a37cbcadb620`.
+It records:
 
-- upstream tag `v2026.11.1`;
-- upstream commit `5004d97569995dfbdc58a28c773f1a085a238bdf`;
-- asset name, digest, and extraction offset;
+- upstream tag `v2026.12.1`;
+- upstream commit `735129c1b62d2e136515c2b480fa071f4727e418`;
+- source digest, lexy 2025.05.0 / CLI11 2.4.2 / zstd 1.5.7 dependency digests;
+- the digest of the public, export-only GFA patch;
 - the pinned upstream GPL-3.0 license text.
+
+The official source bundles OGDF 2025.10 and zlib-ng. CMake receives verified
+local dependency sources and configures/builds offline; no algorithm or CPU
+tuning flag is changed. Debian's Qt 6 runtime provides the desktop. Compilers,
+development headers and the paired unpatched test binary stay out of the final
+image. Bundled dependency notices are preserved under `/opt/bandage-ng/licenses`.
+
+Both official 2026.11.1 and 2026.12.1 binaries write an incorrect `LN=1` when
+exporting an all-N or missing-sequence node as `*`; KC/RC/FC counts can also be
+reduced. The two-expression [patch](docker/gfa-export-length.patch) uses the
+actual node length for these fields. It affects CLI `reduce` and desktop GFA
+save, not loading, layout or search. Missing/all-N sequences can still be
+represented as `*` plus the correct LN; this is the upstream representation.
 
 The noVNC `1.7.0` and websockify `0.13.0` source archives are independently
 checksummed. Debian build caches do not enter the final image, and apt lists are
 removed in the same installation layers. The lightweight `twm` window manager
 avoids pulling a larger desktop/rendering stack solely for window placement.
-The tested amd64 Docker image is 658,684,746 bytes (uncompressed engine
-size); its Apptainer SIF is 217,780,224 bytes. These are measurements of
-this build, not guaranteed download sizes.
+Image and SIF measurements are recorded with the current candidate verification
+in `release.md`; engine size is not a network download-size guarantee.
 Fixed digests verify downloaded bytes, not permanent upstream retention.
 Debian APT dependencies come from live repositories and can change over time;
 the Dockerfile identifies this rebuild boundary. A future build failure needs
@@ -266,6 +300,8 @@ external search executable, a tiny GFA info path, connected-component
 `reduce`, connected-component SVG rendering, GUI starting-before-ready,
 HTTP/window readiness, fitted geometry, TERM 143, startup INT 130, invalid
 arguments, window-manager failure before/after readiness, support-process priority on Quit, closed output, wait failure and foreign/symlink preservation.
+It also checks repeated fixed-seed layouts, seed-zero acceptance, negative-seed
+rejection, and short/all-N/missing-sequence GFA roundtrips.
 
 The same exact commands are also run with a read-only image root and only an
 explicit writable `/tmp`. Docker/Podman receipts, an actual read-only Apptainer
@@ -302,5 +338,5 @@ citation as TBD. For the original Bandage publication, cite Wick et al. (2015),
 PMID 26099265.
 
 - source: <https://github.com/asl/BandageNG>
-- release: <https://github.com/asl/BandageNG/releases/tag/v2026.11.1>
+- release: <https://github.com/asl/BandageNG/releases/tag/v2026.12.1>
 - documentation: <https://github.com/asl/BandageNG/wiki>

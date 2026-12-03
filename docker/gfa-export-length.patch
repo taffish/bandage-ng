@@ -1,0 +1,20 @@
+--- a/graph/gfawriter.cpp
++++ b/graph/gfawriter.cpp
+@@ -65,7 +65,7 @@
+         const std::string_view segmentName = node.getNameWithoutSign();
+         gfaSegmentLine += "\t" + QByteArray(segmentName.data(), int(segmentName.size()));
+         gfaSegmentLine += "\t" + gfaSequence;
+-        gfaSegmentLine += "\tLN:i:" + QString::number(gfaSequence.length()).toLatin1();
++        gfaSegmentLine += "\tLN:i:" + QString::number(node.getLength()).toLatin1();
+ 
+         //We use the depthTag to guide how we save the node depth.
+         //If it is empty, that implies that the loaded graph did not have depth
+@@ -76,7 +76,7 @@
+             gfaSegmentLine += "\trd:i:" + QString::number(node.getDepth()-1).toLatin1();
+         else if (depthTag == "KC" || depthTag == "RC" || depthTag == "FC")
+             gfaSegmentLine += "\t" + depthTag.toLatin1() + ":i:" +
+-                              QString::number(int(node.getDepth() * gfaSequence.length() + 0.5)).toLatin1();
++                              QString::number(int(node.getDepth() * node.getLength() + 0.5)).toLatin1();
+ 
+         //If the user has included custom labels or colours, include those.
+         QString label = graph.getCustomLabel(node);
