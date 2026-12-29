@@ -1,50 +1,39 @@
-# taf-bandage-ng
+# BandageNG
 
-`taf-bandage-ng` packages [BandageNG](https://github.com/asl/BandageNG), a
-modern Bandage fork for visualizing and inspecting de novo assembly graphs.
+BandageNG renders assembly graphs as images and lets you explore their nodes and paths interactively.
 
-Package identity:
+> If you use TAFFISH in your research, please [cite the TAFFISH paper](https://doi.org/10.1093/bioinformatics/btag825).
 
-- name: `bandage-ng`
-- command: `taf-bandage-ng`
-- kind: `tool`
-- version: `2026.12.1-r1`
-- TAFFISH packaging license: Apache-2.0
-- upstream release: BandageNG `v2026.12.1`
-- native image platform: `linux/amd64`
+**TAFFISH Tool** · `bandage-ng` · `2026.12.1-r1` · [Upstream](https://github.com/asl/BandageNG/wiki) · [TAFFISH Hub](https://taffish.github.io/en/apps/bandage-ng/2026.12.1-r1/)
 
-## What This App Packages
+**[Installation](#installation) · [Quick Start](#quick-start) · [Usage](#usage) · [Graphical Interface](#graphical-interface) · [Inputs and Outputs](#inputs-and-outputs) · [Technical Details](#technical-details) · [Citation](#license-and-citation)**
 
-BandageNG is primarily a Qt desktop application for GFA/FASTG assembly graphs,
-and also exposes headless `info`, `image`, `reduce`, `layout`, and `querypaths`
-subcommands. This app provides both surfaces:
+## Installation
 
-- `bandage-ng-gui`: supervised Xvfb + twm + x11vnc + noVNC desktop;
-- `bandage-ng`: direct launcher with clearer no-display diagnostics;
-- `BandageNG`: upstream CLI through TAFFISH command mode, with the documented
-  export-only correction;
-- `bandage-ng-smoke`: packaging and GUI-lifecycle self-test;
-- BLAST+, minimap2, and HMMER, which BandageNG invokes for graph searches.
+New to TAFFISH? [Install TAFFISH](https://github.com/taffish/taffish-docs/blob/main/en/quick-start.en.md#install-taffish) and prepare a supported container backend first.
 
-Version `2026.12.1` adds fixed layout seeds (`--layoutseed`), updates OGDF to
-2025.10, and reduces graph/sequence storage overhead. BLAST (the default),
-minimap2 and HMMER searches, desktop query selection, integer/floating-point GFA
-depth and connected-component scopes remain available. This package builds the
-fixed official source with a two-expression GFA export correction; layout,
-search and graph-analysis algorithms are unchanged. See
-[the public patch record](docker/PATCHES.md).
+Container platforms: `linux/amd64`.
 
-## Scope
+```sh
+taf update
+taf install bandage-ng 2026.12.1-r1
+```
 
-This app supports interactive graph loading, drawing, node/path inspection,
-image export, graph reduction, layout export, query-path analysis, and the
-external graph-search commands used by BandageNG.
+## Quick Start
 
-It does not assemble reads, choose a biologically appropriate graph region,
-provide a shared reference database/model, or replace manual review of complex
-graph visualizations.
+Run in a writable directory containing a GFA assembly graph named `graph.gfa`. Choose a new path for `graph.svg`.
 
-## Install and Inspect
+```sh
+taf-bandage-ng-v2026.12.1-r1 bandage-ng image graph.gfa graph.svg
+```
+
+Open `graph.svg` in an SVG viewer to inspect the graph.
+
+## Usage
+
+Use `bandage-ng info` for graph statistics or `bandage-ng image` for an SVG, PNG or JPEG.
+
+### Install and Inspect
 
 ```sh
 taf update
@@ -54,8 +43,7 @@ taf-bandage-ng -- --version
 taf-bandage-ng -- --helpall
 ```
 
-For a local unpublished candidate, `taf install --from .` is available from the
-app checkout. `docs/help.md` intentionally documents only installed-wrapper
+To test a local checkout, run `taf install --from .` in the app directory. `docs/help.md` intentionally documents only installed-wrapper
 commands.
 
 For an interactive desktop use the built or installed launcher, which streams
@@ -72,7 +60,76 @@ target/taf-bandage-ng-v2026.12.1-r1 bandage-ng-gui \
   --port 5801 --host-port 8765
 ```
 
-## GUI Usage
+### Headless CLI
+
+```sh
+taf-bandage-ng bandage-ng info graph.gfa
+taf-bandage-ng bandage-ng image graph.gfa graph.svg
+taf-bandage-ng bandage-ng reduce graph.gfa reduced.gfa
+taf-bandage-ng bandage-ng layout graph.gfa graph.layout --layoutseed 42
+taf-bandage-ng bandage-ng info graph.gfa --memory
+taf-bandage-ng bandage-ng querypaths graph.gfa queries.fa result --searcher blast
+taf-bandage-ng bandage-ng querypaths graph.gfa long.fa long-result --searcher minimap2
+taf-bandage-ng bandage-ng querypaths graph.gfa family.hmm hmm-result --searcher hmmer
+```
+
+TAFFISH automatic command mode removes ordinary shell quoting before
+the container command is reconstructed. For an input or output path containing
+spaces, preserve literal double quotes inside a shell-quoted argument. This
+exact form is used by the real-wrapper backend checks:
+
+```sh
+taf-bandage-ng bandage-ng image \
+  '"graph with spaces.gfa"' '"output with spaces.svg"'
+```
+
+`--scope aroundhits --query FILE` and `--labelhits` apply to the selected searcher; use `--searchp` for its options. Legacy `--scope aroundblast`, `--blasthits` and `--blastp` are BLAST-only. In the Graph search dialog, Select all / Deselect all applies to the query list.
+
+Draw the component containing node `a1`:
+
+```sh
+taf-bandage-ng bandage-ng image graph.gfa component.svg \
+  --scope aroundcomponent --nodes a1
+```
+
+`--nodes`, `--path`, and `--walk` accept comma-separated seeds and can be
+combined. At least one seed is required with `--scope aroundcomponent`.
+
+`--layoutseed N` accepts a non-negative integer, including zero, for reproducible
+layout with the same graph and options. Omission uses a time-based seed; this is
+not a promise of identical layouts across upstream versions or architectures.
+`info --memory` adds approximate storage and resident-memory measurements, not
+a scientific graph statistic or a guaranteed peak-memory estimate.
+
+Option-leading arguments for the default upstream executable go after the
+TAFFISH separator:
+
+```sh
+taf-bandage-ng -- --version
+taf-bandage-ng -- --helpall
+```
+
+Other packaged executables remain available through automatic command mode:
+
+```sh
+taf-bandage-ng makeblastdb -version
+taf-bandage-ng minimap2 --version
+taf-bandage-ng hmmsearch -h
+```
+
+### TAFFISH help
+
+```sh
+taf-bandage-ng-v2026.12.1-r1 --help
+```
+
+See [this release on TAFFISH Hub](https://taffish.github.io/en/apps/bandage-ng/2026.12.1-r1/) for the original help and, where available, structured guides, parameters and command previews.
+
+## Graphical Interface
+
+Start `bandage-ng-gui` with the port settings for your backend. After `BandageNG GUI is ready.`, open the printed URL, load a GFA or FASTG file and click **Draw graph** if the canvas is blank. Press Ctrl-C in the terminal to stop.
+
+### GUI Usage
 
 Docker:
 
@@ -142,79 +199,6 @@ noVNC is plain HTTP. A VNC password can be supplied with `--password`, but it
 can appear in shell history/process listings; loopback plus SSH or a protected
 site reverse proxy is the preferred boundary.
 
-## Backend Capability Matrix
-
-| Capability | Docker | Podman | Apptainer | Boundary |
-| --- | --- | --- | --- | --- |
-| CLI/headless | Supported; app requests `linux/amd64` | Supported; app requests `linux/amd64` | Supported on amd64 Linux | Docker/Podman on arm64 use emulation, not native arm64 |
-| GUI/noVNC | Host loopback `-p HOST:5801` | Host loopback `-p HOST:5801` | Host-network loopback, no `-p` | Use an unused host port; site firewall policy still applies |
-| Session signals | App embeds `--init`; helper handles INT/TERM | Helper handles INT/TERM without a host `catatonit` dependency | Helper handles INT/TERM in the SIF | Complete critical-process cleanup is part of the smoke contract |
-| Writable state | Current directory/output bind plus `/tmp` | Current directory/output bind plus `/tmp` | Current directory/output bind plus SIF runtime `/tmp` | Temporary state stays private under `/tmp`; only an explicit `--log-dir` retains logs on the writable bind |
-
-This successor retains the app's native `linux/amd64` support scope; switching
-from the official x86-64 AppImage to source compilation does not itself establish
-support for another architecture. The backend entries in `src/main.taf`
-supply `--platform linux/amd64` to Docker and Podman, while `--init` is
-Docker-only. Podman therefore does not require host `catatonit`; users do not
-need to repeat these app-intrinsic arguments.
-
-## Headless CLI
-
-```sh
-taf-bandage-ng bandage-ng info graph.gfa
-taf-bandage-ng bandage-ng image graph.gfa graph.svg
-taf-bandage-ng bandage-ng reduce graph.gfa reduced.gfa
-taf-bandage-ng bandage-ng layout graph.gfa graph.layout --layoutseed 42
-taf-bandage-ng bandage-ng info graph.gfa --memory
-taf-bandage-ng bandage-ng querypaths graph.gfa queries.fa result --searcher blast
-taf-bandage-ng bandage-ng querypaths graph.gfa long.fa long-result --searcher minimap2
-taf-bandage-ng bandage-ng querypaths graph.gfa family.hmm hmm-result --searcher hmmer
-```
-
-TAFFISH automatic command mode removes ordinary shell quoting before
-the container command is reconstructed. For an input or output path containing
-spaces, preserve literal double quotes inside a shell-quoted argument. This
-exact form is used by the real-wrapper backend checks:
-
-```sh
-taf-bandage-ng bandage-ng image \
-  '"graph with spaces.gfa"' '"output with spaces.svg"'
-```
-
-`--scope aroundhits --query FILE` and `--labelhits` apply to the selected searcher; use `--searchp` for its options. Legacy `--scope aroundblast`, `--blasthits` and `--blastp` are BLAST-only. In the Graph search dialog, Select all / Deselect all applies to the query list.
-
-Draw the component containing node `a1`:
-
-```sh
-taf-bandage-ng bandage-ng image graph.gfa component.svg \
-  --scope aroundcomponent --nodes a1
-```
-
-`--nodes`, `--path`, and `--walk` accept comma-separated seeds and can be
-combined. At least one seed is required with `--scope aroundcomponent`.
-
-`--layoutseed N` accepts a non-negative integer, including zero, for reproducible
-layout with the same graph and options. Omission uses a time-based seed; this is
-not a promise of identical layouts across upstream versions or architectures.
-`info --memory` adds approximate storage and resident-memory measurements, not
-a scientific graph statistic or a guaranteed peak-memory estimate.
-
-Option-leading arguments for the default upstream executable go after the
-TAFFISH separator:
-
-```sh
-taf-bandage-ng -- --version
-taf-bandage-ng -- --helpall
-```
-
-Other packaged executables remain available through automatic command mode:
-
-```sh
-taf-bandage-ng makeblastdb -version
-taf-bandage-ng minimap2 --version
-taf-bandage-ng hmmsearch -h
-```
-
 ## Inputs and Outputs
 
 | Task | Input | Key output |
@@ -231,7 +215,86 @@ With Docker's default root user, persistent private logs are root-owned; use a
 site-approved matching host UID/GID or inspect them through Docker. The helper
 does not loosen existing directory permissions or change ownership.
 
-## Resources, Network, and Dependencies
+## Technical Details
+
+Release: [v2026.12.1-r1](https://github.com/taffish/bandage-ng/tree/v2026.12.1-r1) · [Package manifest](https://github.com/taffish/bandage-ng/blob/99a144b6d88757eb4214fd000f04a31bb9a89120/taffish.toml) · Image: `ghcr.io/taffish/bandage-ng:2026.12.1-r1`
+
+<details>
+<summary>Package overview</summary>
+
+`taf-bandage-ng` packages [BandageNG](https://github.com/asl/BandageNG), a
+modern Bandage fork for visualizing and inspecting de novo assembly graphs.
+
+Package identity:
+
+- name: `bandage-ng`
+- command: `taf-bandage-ng`
+- kind: `tool`
+- version: `2026.12.1-r1`
+- TAFFISH packaging license: Apache-2.0
+- upstream release: BandageNG `v2026.12.1`
+- native image platform: `linux/amd64`
+
+</details>
+
+<details>
+<summary>What This App Packages</summary>
+
+BandageNG is primarily a Qt desktop application for GFA/FASTG assembly graphs,
+and also exposes headless `info`, `image`, `reduce`, `layout`, and `querypaths`
+subcommands. This app provides both surfaces:
+
+- `bandage-ng-gui`: supervised Xvfb + twm + x11vnc + noVNC desktop;
+- `bandage-ng`: direct launcher with clearer no-display diagnostics;
+- `BandageNG`: upstream CLI through TAFFISH command mode, with the documented
+  export-only correction;
+- `bandage-ng-smoke`: packaging and GUI-lifecycle self-test;
+- BLAST+, minimap2, and HMMER, which BandageNG invokes for graph searches.
+
+Version `2026.12.1` adds fixed layout seeds (`--layoutseed`), updates OGDF to
+2025.10, and reduces graph/sequence storage overhead. BLAST (the default),
+minimap2 and HMMER searches, desktop query selection, integer/floating-point GFA
+depth and connected-component scopes remain available. This package builds the
+fixed official source with a two-expression GFA export correction; layout,
+search and graph-analysis algorithms are unchanged. See
+[the public patch record](docker/PATCHES.md).
+
+</details>
+
+<details>
+<summary>Scope</summary>
+
+This app supports interactive graph loading, drawing, node/path inspection,
+image export, graph reduction, layout export, query-path analysis, and the
+external graph-search commands used by BandageNG.
+
+It does not assemble reads, choose a biologically appropriate graph region,
+provide a shared reference database/model, or replace manual review of complex
+graph visualizations.
+
+</details>
+
+<details>
+<summary>Backend Capability Matrix</summary>
+
+| Capability | Docker | Podman | Apptainer | Boundary |
+| --- | --- | --- | --- | --- |
+| CLI/headless | Supported; app requests `linux/amd64` | Supported; app requests `linux/amd64` | Supported on amd64 Linux | Docker/Podman on arm64 use emulation, not native arm64 |
+| GUI/noVNC | Host loopback `-p HOST:5801` | Host loopback `-p HOST:5801` | Host-network loopback, no `-p` | Use an unused host port; site firewall policy still applies |
+| Session signals | App embeds `--init`; helper handles INT/TERM | Helper handles INT/TERM without a host `catatonit` dependency | Helper handles INT/TERM in the SIF | Complete critical-process cleanup is part of the smoke contract |
+| Writable state | Current directory/output bind plus `/tmp` | Current directory/output bind plus `/tmp` | Current directory/output bind plus SIF runtime `/tmp` | Temporary state stays private under `/tmp`; only an explicit `--log-dir` retains logs on the writable bind |
+
+This successor retains the app's native `linux/amd64` support scope; switching
+from the official x86-64 AppImage to source compilation does not itself establish
+support for another architecture. The backend entries in `src/main.taf`
+supply `--platform linux/amd64` to Docker and Podman, while `--init` is
+Docker-only. Podman therefore does not require host `catatonit`; users do not
+need to repeat these app-intrinsic arguments.
+
+</details>
+
+<details>
+<summary>Resources, Network, and Dependencies</summary>
 
 No database, machine-learning artifact, taxonomy bundle, or reusable reference
 package is required for ordinary BandageNG graph work. Its project graph inputs
@@ -255,7 +318,10 @@ the desktop and the command-line searchers. Its Linux executable discovery also
 requires `which`, included in the explicit smoke inventory. These commands build temporary search inputs from your graph; a FASTA or HMM is a project input, not an automatically downloaded model. Removing them merely to shrink the image would leave
 advertised upstream functionality incomplete.
 
-## Image and Provenance
+</details>
+
+<details>
+<summary>Image and Provenance</summary>
 
 The Dockerfile uses the exact amd64 manifest for `debian:13-slim` and compiles
 the fixed official source archive, SHA-256
@@ -292,7 +358,10 @@ Debian APT dependencies come from live repositories and can change over time;
 the Dockerfile identifies this rebuild boundary. A future build failure needs
 fresh source/repository checks, not an unchecked checksum replacement.
 
-## Testing
+</details>
+
+<details>
+<summary>Testing</summary>
 
 The manifest smoke suite runs each command in a fresh offline container. It
 checks real BLAST/minimap2/nucleotide and protein HMMER results, generic and legacy search switches, identity/provenance, integer/floating GFA depth preservation, upstream and launcher versions, every packaged
@@ -314,6 +383,8 @@ this immutable project description.
 Smoke proves packaging and a minimal functional path, not scientific
 interpretation of a production assembly graph.
 
+</details>
+
 ## Troubleshooting
 
 - No URL yet: wait for `BandageNG GUI is ready.`; the earlier starting card is
@@ -330,6 +401,10 @@ interpretation of a production assembly graph.
 
 ## License and Citation
 
+TAFFISH packaging: `Apache-2.0`.
+
+Upstream license information: GPL-3.0-or-later.
+
 TAFFISH packaging is Apache-2.0. BandageNG remains GPL-3.0-or-later and its
 license text is preserved in the image. Upstream currently lists the BandageNG
 citation as TBD. For the original Bandage publication, cite Wick et al. (2015),
@@ -340,3 +415,7 @@ PMID 26099265.
 - source: <https://github.com/asl/BandageNG>
 - release: <https://github.com/asl/BandageNG/releases/tag/v2026.12.1>
 - documentation: <https://github.com/asl/BandageNG/wiki>
+
+### Citing TAFFISH
+
+Han K et al. [TAFFISH: shell-native command-level reproducibility for bioinformatics](https://doi.org/10.1093/bioinformatics/btag825). *Bioinformatics*. 2026;42(12):btag825.
