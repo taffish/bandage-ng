@@ -8,6 +8,16 @@ BandageNG renders assembly graphs as images and lets you explore their nodes and
 
 **[Installation](#installation) · [Quick Start](#quick-start) · [Usage](#usage) · [Graphical Interface](#graphical-interface) · [Inputs and Outputs](#inputs-and-outputs) · [Technical Details](#technical-details) · [Citation](#license-and-citation)**
 
+## What's Included
+
+**BandageNG 2026.12.1** includes command-line and graphical tools for assembly graphs. This release targets Linux amd64.
+
+- Select `bandage-ng` after the launcher for the upstream `BandageNG` program. Its subcommands include `info`, `image` and `querypaths`. Opening the desktop directly requires an X display.
+- Select `bandage-ng-gui` for browser access. Keep the session on localhost. It has no TLS and defaults to no password.
+- Bundled search tools include `makeblastdb`, `blastn`, `tblastn`, `minimap2`, `nhmmer`, `hmmsearch` and `hmmbuild`.
+
+The optional Logan download uses the network.
+
 ## Installation
 
 New to TAFFISH? [Install TAFFISH](https://github.com/taffish/taffish-docs/blob/main/en/quick-start.en.md#install-taffish) and prepare a supported container backend first.
