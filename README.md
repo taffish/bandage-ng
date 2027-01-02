@@ -2,9 +2,14 @@
 
 BandageNG renders assembly graphs as images and lets you explore their nodes and paths interactively.
 
-> If you use TAFFISH in your research, please [cite the TAFFISH paper](https://doi.org/10.1093/bioinformatics/btag825).
+BandageNG is developed by the [BandageNG project](https://github.com/asl/BandageNG/wiki). [TAFFISH](https://taffish.com) maintains this package and its container images.
 
-**TAFFISH Tool** · `bandage-ng` · `2026.12.1-r1` · [Upstream](https://github.com/asl/BandageNG/wiki) · [TAFFISH Hub](https://taffish.github.io/en/apps/bandage-ng/2026.12.1-r1/)
+> If you find TAFFISH useful in your research, please [cite our paper](https://doi.org/10.1093/bioinformatics/btag825).
+
+**TAFFISH Tool** · `bandage-ng` · `2026.12.1-r1`
+
+📖 **Usage guide** — Explore commands and parameters on [TAFFISH Hub](https://taffish.github.io/en/apps/bandage-ng/2026.12.1-r1/).\
+📦 **Container images** — Available on [Docker Hub](https://hub.docker.com/r/taffish/bandage-ng) and [GHCR](https://github.com/taffish/bandage-ng/pkgs/container/bandage-ng).
 
 **[Installation](#installation) · [Quick Start](#quick-start) · [Usage](#usage) · [Graphical Interface](#graphical-interface) · [Inputs and Outputs](#inputs-and-outputs) · [Technical Details](#technical-details) · [Citation](#license-and-citation)**
 
